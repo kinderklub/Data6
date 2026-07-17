@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Permainan Blok Klasik</title>
+    <style>
+        /* Gaya Premium & Bersih */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            background-color: #0f172a;
+            color: #f8fafc;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            background: #1e293b;
+            padding: 24px;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.3);
+            border: 1px solid #334155;
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: #38bdf8;
+        }
+
+        .scoreboard {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: #94a3b8;
+        }
+
+        .scoreboard span {
+            color: #f59e0b;
+        }
+
+        canvas {
+            border: 4px solid #334155;
+            background-color: #020617;
+            border-radius: 8px;
+            display: block;
+        }
+
+        .controls-hint {
+            font-size: 0.875rem;
+            color: #64748b;
+            text-align: center;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <h1>Blok Klasik</h1>
+        <div class="scoreboard">Skor: <span id="score">0</span></div>
+        <canvas id="gameCanvas" width="300" height="600"></canvas>
+        <div class="controls-hint">
+            Gunakan anak panah ◄ ► untuk bergerak<br>
+            ▲ untuk pusing & ▼ untuk turun laju
+        </div>
+    </div>
+
+    <script>
+        // Memastikan canvas sedia untuk digunakan (elak skrin putih)
+        const canvas = document.getElementById('gameCanvas');
+        const context = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+
+        // Saiz grid game
+        const ROW = 20;
+        const COL = 10;
+        const SQ = 30; // Saiz setiap petak (30px * 10 = 300px lebar canvas)
+        const VACANT = '#020617'; // Warna latar belakang petak kosong
+
+        // Lukis petak basik
+        function drawSquare(x, y, color) {
+            context.fillStyle = color;
+            context.fillRect(x * SQ, y * SQ, SQ, SQ);
+            context.strokeStyle = '#1e293b';
+            context.strokeRect(x * SQ, y * SQ, SQ, SQ);
+        }
+
+        // Cipta papan permainan (board)
+        let board = [];
+        for (let r = 0; r < ROW; r++) {
+            board[r] = [];
+            for (let c = 0; c < COL; c++) {
+                board[r][c] = VACANT;
+            }
+        }
+
+        // Lukis papan permainan
+        function drawBoard() {
+            for (let r = 0; r < ROW; r++) {
+                for (let c = 0; c < COL; c++) {
+                    drawSquare(c, r, board[r][c]);
+                }
+            }
+        }
+        drawBoard();
+
+        // Bentuk-bentuk blok (Tetrominoes) & warna mereka
+        const PIECES = [
+            [[[1,1,1,1]], 'rgba(56, 189, 248, 0.85)'], // I - Sky blue
+            [[[1,1,1],[0,1,0]], 'rgba(168, 85, 247, 0.85)'], // T - Purple
+            [[[1,1,1],[1,0,0]], 'rgba(249, 115, 22, 0.85)'], // L - Orange
+            [[[1,1,1],[0,0,1]], 'rgba(59, 130, 246, 0.85)'], // J - Blue
+            [[[1,1],[1,1]], 'rgba(234, 179, 8, 0.85)'], // O - Yellow
+            [[[0,1,1],[1,1,0]], 'rgba(34, 197, 94, 0.85)'], // S - Green
+            [[[1,1,0],[0,1,1]], 'rgba(239, 68, 68, 0.85)']  // Z - Red
+        ];
+
+        // Pilih blok secara rawak
+        function randomPiece() {
+            let r = Math.floor(Math.random() * PIECES.length);
+            return new Piece(PIECES[r][0], PIECES[r][1]);
+        }
+
+        let p = randomPiece();
+        let score = 0;
+
+        // Objek Blok (Piece)
+        function Piece(tetromino, color) {
+            this.tetromino = tetromino;
+            this.color = color;
+            this.activeTetromino = this.tetromino;
+            this.x = 3;
+            this.y = -2; // Mula dari atas skrin
+        }
+
+        // Fungsi lukis blok aktif ke canvas
+        Piece.prototype.fill = function(color) {
+            for (let r = 0; r < this.activeTetromino.length; r++) {
+                for (let c = 0; c < this.activeTetromino[r].length; c++) {
+                    if (this.activeTetromino[r][c]) {
+                        // Hanya lukis kalau kedudukan dalam area canvas
+                        if (this.y + r >= 0) {
+                            drawSquare(this.x + c, this.y + r, color);
+                        }
+                    }
+                }
+            }
+        }
+
+        Piece.prototype.draw = function() {
+            this.fill(this.color);
+        }
+
+        Piece.prototype.unDraw = function() {
+            this.fill(VACANT);
+        }
+
+        // Pergerakan turun ke bawah
+        Piece.prototype.moveDown = function() {
+            if (!this.collision(0, 1, this.activeTetromino)) {
+                this.unDraw();
+                this.y++;
+                this.draw();
+            } else {
+                this.lock();
+                p = randomPiece();
+            }
+        }
+
+        // Pergerakan ke kanan
+        Piece.prototype.moveRight = function() {
+            if (!this.collision(1, 0, this.activeTetromino)) {
+                this.unDraw();
+                this.x++;
+                this.draw();
+            }
+        }
+
+        // Pergerakan ke kiri
+        Piece.prototype.moveLeft = function() {
+            if (!this.collision(-1, 0, this.activeTetromino)) {
+                this.unDraw();
+                this.x--;
+                this.draw();
+            }
+        }
+
+        // Fungsi putar blok (Rotate)
+        Piece.prototype.rotate = function() {
+            // Cipta matriks kosong untuk corak baru selepas pusing
+            let nextPattern = [];
+            for (let c = 0; c < this.activeTetromino[0].length; c++) {
+                nextPattern[c] = [];
+                for (let r = this.activeTetromino.length - 1; r >= 0; r--) {
+                    nextPattern[c].push(this.activeTetromino[r][c]);
+                }
+            }
+
+            if (!this.collision(0, 0, nextPattern)) {
+                this.unDraw();
+                this.activeTetromino = nextPattern;
+                this.draw();
+            }
+        }
+
+        // Sistem Lock Blok & check kalau row penuh
+        Piece.prototype.lock = function() {
+            for (let r = 0; r < this.activeTetromino.length; r++) {
+                for (let c = 0; c < this.activeTetromino[r].length; c++) {
+                    if (!this.activeTetromino[r][c]) continue;
+
+                    if (this.y + r < 0) {
+                        alert("Permainan Tamat! Skor anda: " + score);
+                        // Reset Board
+                        board = [];
+                        for (let i = 0; i < ROW; i++) {
+                            board[i] = [];
+                            for (let j = 0; j < COL; j++) {
+                                board[i][j] = VACANT;
+                            }
+                        }
+                        score = 0;
+                        scoreElement.innerText = score;
+                        break;
+                    }
+                    board[this.y + r][this.x + c] = this.color;
+                }
+            }
+
+            // Padam barisan yang penuh
+            for (let r = 0; r < ROW; r++) {
+                let isRowFull = true;
+                for (let c = 0; c < COL; c++) {
+                    if (board[r][c] == VACANT) {
+                        isRowFull = false;
+                        break;
+                    }
+                }
+                if (isRowFull) {
+                    for (let y = r; y > 1; y--) {
+                        for (let c = 0; c < COL; c++) {
+                            board[y][c] = board[y-1][c];
+                        }
+                    }
+                    for (let c = 0; c < COL; c++) {
+                        board[0][c] = VACANT;
+                    }
+                    score += 10;
+                }
+            }
+            drawBoard();
+            scoreElement.innerText = score;
+        }
+
+        // Sistem kesan pelanggaran dinding/blok lain (Collision)
+        Piece.prototype.collision = function(x, y, piece) {
+            for (let r = 0; r < piece.length; r++) {
+                for (let c = 0; c < piece[r].length; c++) {
+                    if (!piece[r][c]) continue;
+
+                    let newX = this.x + c + x;
+                    let newY = this.y + r + y;
+
+                    if (newX < 0 || newX >= COL || newY >= ROW) {
+                        return true;
+                    }
+                    if (newY < 0) continue;
+                    if (board[newY][newX] != VACANT) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        // Kawalan Keyboard
+        document.addEventListener("keydown", CONTROL);
+        function CONTROL(event) {
+            if (event.keyCode == 37) {
+                p.moveLeft();
+            } else if (event.keyCode == 38) {
+                p.rotate();
+            } else if (event.keyCode == 39) {
+                p.moveRight();
+            } else if (event.keyCode == 40) {
+                p.moveDown();
+            }
+        }
+
+        // Game Loop (Blok turun setiap 1 saat)
+        let dropStart = Date.now();
+        function drop() {
+            let now = Date.now();
+            let delta = now - dropStart;
+            if (delta > 1000) {
+                p.moveDown();
+                dropStart = Date.now();
+            }
+            requestAnimationFrame(drop);
+        }
+
+        // Mula jalankan game loop
+        drop();
+    </script>
+</body>
+</html>
